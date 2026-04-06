@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>種子寶寶找新家！</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      background-color: #f0fdf4;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    .animate-shake { animation: shake 0.4s ease-in-out; }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-8px); }
+      75% { transform: translateX(8px); }
+    }
+    .animate-bounce-up { animation: bounce-up 2s ease-in-out forwards; }
+    @keyframes bounce-up {
+      0% { opacity: 0; transform: translate(-50%, 20px); }
+      20% { opacity: 1; transform: translate(-50%, -10px); }
+      80% { opacity: 1; transform: translate(-50%, -10px); }
+      100% { opacity: 0; transform: translate(-50%, -30px); }
+    }
+    
+    /* 撒花與旋轉動畫 */
+    @keyframes confetti-fall {
+      0% { transform: translateY(0) translateX(0) rotate(0deg) scale(0.5); opacity: 0; }
+      10% { opacity: 1; transform: translateY(10vh) translateX(calc(var(--x-offset) * 0.2)) rotate(45deg) scale(1); }
+      90% { opacity: 1; }
+      100% { transform: translateY(110vh) translateX(var(--x-offset)) rotate(720deg) scale(1); opacity: 0; }
+    }
+    .animate-confetti-fall { animation: confetti-fall linear infinite; }
+    
+    @keyframes spin-slow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow { animation: spin-slow 3s linear infinite; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+    
+    // --- 圖示元件 ---
+    const Icon = ({ children, className }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>{children}</svg>
+    );
+    const Volume2 = p => <Icon {...p}><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></Icon>;
+    const VolumeX = p => <Icon {...p}><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></Icon>;
+    const ArrowRight = p => <Icon {...p}><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></Icon>;
+    const Navigation = p => <Icon {...p}><polygon points="3 11 22 2 13 21 11 13 3 11"/></Icon>;
+    const Ship = p => <Icon {...p}><path d="M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1 .6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76"/><path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6"/></Icon>;
+    const Dog = p => <Icon {...p}><path d="M10 5.172C10 3.782 8.423 2.679 6.5 3c-2.823.47-4.113 6.006-4 7 .08.7.54 6.626 3.14 7.671"/><path d="M10 15c.198 1.902 2.511 3.988 5.365 3.924 3.426-.076 5.635-2.239 5.635-4.424"/></Icon>;
+    const Zap = p => <Icon {...p}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></Icon>;
+    const Bird = p => <Icon {...p}><path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20h1.4z"/></Icon>;
+    const Award = p => <Icon {...p}><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></Icon>;
+    const Star = p => <Icon {...p}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></Icon>;
+    const RefreshCcw = p => <Icon {...p}><path d="M3 2v6h6"/><path d="M21 12A9 9 0 0 0 6 5.3L3 8"/><path d="M21 22v-6h-6"/><path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/></Icon>;
+
+    // --- 資料設定 ---
+    const QUESTIONS = [
+      { id: 'water', riddle: '我穿著厚厚的天然救生衣，肚子裡藏有滿滿的空氣，可以像一艘木筏一樣在海中漂流數個月喔！請問我是用什麼方式去旅行？', silhouette: '🥥', correctAnswer: 'water' },
+      { id: 'wind', riddle: '我長得像無數個白色的毛茸茸小球，微風一吹，我就能撐開專屬的降落傘在空中飛舞喔！請問我是用什麼方式去旅行？', silhouette: '🌼', correctAnswer: 'wind' },
+      { id: 'animal_stick', riddle: '我的種子上面有小鉤子和尖刺！我最喜歡偷偷黏在小狗的毛皮或是你的衣服上，跟著大家免費環遊世界！請問我是用什麼方式去旅行？', silhouette: '🪡', correctAnswer: 'animal_stick' },
+      { id: 'animal_eat', riddle: '我把種子藏在香甜可口的果肉裡！小鳥最喜歡吃掉我，然後飛到很遠的地方便便，我就能在那裡發芽囉！請問我是用什麼方式去旅行？', silhouette: '🍒', correctAnswer: 'animal_eat' },
+      { id: 'self', riddle: '我是靠自己力量爆發的動作派！我不靠風也不靠水，時間到了就會把種子像雲霄飛車一樣「砰」的彈射出去！請問我是用什麼方式去旅行？', silhouette: '💥', correctAnswer: 'self' }
+    ];
+
+    const LEVEL2_CARDS = [
+      { id: 'l2_c1', name: '青楓', desc: '種子長著「一對小翅膀」，掉落時會像竹蜻蜓般高速旋轉。', target: ['wind'], emoji: '🍁', img: 'seed_04.png' },
+      { id: 'l2_c2', name: '大花咸豐草', desc: '種子黑黑尖尖的，帶有像魔鬼氈一樣的「倒鉤尖刺」。', target: ['animal_stick'], emoji: '🌿', img: 'seed_05.png' },
+      { id: 'l2_c3', name: '椰子', desc: '穿著厚厚防水外衣，肚子裡藏有空氣，可以在海上漂流好幾個月。', target: ['water'], emoji: '🥥', img: 'seed_02.png' },
+      { id: 'l2_c4', name: '小番茄', desc: '擁有鮮豔香甜果肉，但種子穿著「堅硬盔甲」，會跟著便便排出來。', target: ['animal_eat'], emoji: '🍅', img: 'seed_03.png' },
+      { id: 'l2_c5', name: '相思豆', desc: '紅色的種子住在豆莢裡。豆莢曬乾後會突然「啪」的裂開捲曲，把種子用力彈射出去。', target: ['self'], emoji: '🫘', img: 'seed_06.png' },
+      { id: 'l2_c6', name: '蒲公英', desc: '帶著無數白色絨毛，像一把把小傘，微風一吹就會飛上天空。', target: ['wind'], emoji: '🌬️', img: 'seed_01.png' },
+      { id: 'l2_c7', name: '蒼耳 (羊帶來)', desc: '橢圓形且全身長滿倒刺，很容易偷偷黏在經過的小狗毛皮上。', target: ['animal_stick'], emoji: '🦔', img: 'seed_07.png' },
+      { id: 'l2_c8', name: '桑葚', desc: '果實紅紫香甜，小鳥吃完後種子不會被消化，會隨著大便排出來。', target: ['animal_eat'], emoji: '🫐', img: 'seed_08.jpg' },
+      { id: 'l2_c9', name: '銀葉板根', desc: '外殼中間凸起，像自備了「小船的船帆與龍骨」，不怕被浪打翻。', target: ['water'], emoji: '🌰', img: 'seed_09.png' },
+      { id: 'l2_c10', name: '火焰木', desc: '種子旁邊有一層「透明薄膜」，看起來就像長了翅膀的小愛心。', target: ['wind'], emoji: '❤️', img: 'seed_10.png' },
+      { id: 'l2_c12', name: '蓮蓬', desc: '長得像一個小花灑，掉進水裡後會漂浮，帶著裡面的蓮子去旅行。', target: ['water'], emoji: '🪷', img: 'seed_11.png' },
+      { id: 'l2_c13', name: '芭樂', desc: '果肉香甜，裡面有很多堅硬的小種子，被動物吃下後會隨糞便排出。', target: ['animal_eat'], emoji: '🍐', img: 'seed_12.png' },
+      { id: 'l2_c15', name: '印度紫檀', desc: '長得扁扁的像飛碟，掉下來會旋轉，掉進水裡也能像小船一樣浮起來！', target: ['wind', 'water'], emoji: '🛸', img: 'seed_13.png' }
+    ];
+
+    const LEVEL3_CARDS = [
+      { id: 'l3_c1', name: '棋盤腳', desc: '【推理提示】生長在海邊，果實外皮像保麗龍一樣有很多孔洞和纖維，質地非常輕盈。', target: ['water'], emoji: '🌊', img: 'seed_14.jpg' },
+      { id: 'l3_c2', name: '猿尾藤', desc: '【推理提示】果實長著三片像直升機螺旋槳一樣的長長薄片，通常從高高的樹上掉落。', target: ['wind'], emoji: '🚁', img: 'seed_15.png' },
+      { id: 'l3_c3', name: '雀榕', desc: '【推理提示】果實小而鮮紅，是小鳥的最愛！種子外殼超級堅硬，不怕鳥類的胃酸消化。', target: ['animal_eat'], emoji: '🐦', img: 'seed_16.jpg' },
+      { id: 'l3_c4', name: '蒺藜草', desc: '【推理提示】果實外面包著一層非常堅硬、且帶有銳利倒鉤的刺，經過的牛羊都會被緊緊黏住。', target: ['animal_stick'], emoji: '📌', img: 'seed_17.png' },
+      { id: 'l3_c5', name: '紫藤', desc: '【推理提示】長長的豆莢在太陽下曬得很乾很乾後，會突然嚴重扭曲並「啪」的一聲猛烈裂開。', target: ['self'], emoji: '⚡', img: 'seed_18.png' },
+      { id: 'l3_c6', name: '台灣欒樹', desc: '【推理提示】果實像粉紅色的三稜角小燈籠，裡面裝滿空氣，質地像紙一樣薄。', target: ['wind'], emoji: '🏮', img: 'seed_19.png' },
+      { id: 'l3_c8', name: '水筆仔', desc: '【推理提示】長得像一枝筆，掉進軟泥會插著生長，如果掉進海裡，就會隨著潮水漂到新的地方。', target: ['water'], emoji: '🖊️', img: 'seed_20.png' },
+      { id: 'l3_c9', name: '黃花酢漿草', desc: '【推理提示】綠色果莢成熟後，只要輕輕碰到，就會像機關槍一樣把種子射出去。', target: ['self'], emoji: '☘️', img: 'seed_21.png' },
+      { id: 'l3_c10', name: '桃花心木', desc: '【推理提示】帶著單邊的大翅膀，掉落時會像直升機的螺旋槳一樣在空中旋轉。', target: ['wind'], emoji: '🚁', img: 'seed_22.jpg' }
+    ];
+
+    const GATES = [
+      { id: 'wind', name: '風力航空', color: 'bg-sky-100 border-sky-400 text-sky-700', icon: <Navigation className="w-8 h-8" />, btn: 'bg-sky-400' },
+      { id: 'water', name: '水上郵輪', color: 'bg-blue-100 border-blue-400 text-blue-700', icon: <Ship className="w-8 h-8" />, btn: 'bg-blue-500' },
+      { id: 'animal_stick', name: '動物快遞(沾)', color: 'bg-amber-100 border-amber-400 text-amber-800', icon: <Dog className="w-8 h-8" />, btn: 'bg-amber-500' },
+      { id: 'animal_eat', name: '動物快遞(吃)', color: 'bg-rose-100 border-rose-400 text-rose-800', icon: <Bird className="w-8 h-8" />, btn: 'bg-rose-500' },
+      { id: 'self', name: '自力彈射', color: 'bg-orange-100 border-orange-400 text-orange-800', icon: <Zap className="w-8 h-8" />, btn: 'bg-orange-500' }
+    ];
+
+    // --- 音效系統 ---
+    const playSound = (type) => {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        if (type === 'correct') {
+          // 輕快明亮的「叮咚！」答對音效
+          const playNote = (freq, delay, duration) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine'; 
+            osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+            gain.gain.setValueAtTime(0, ctx.currentTime + delay);
+            gain.gain.linearRampToValueAtTime(0.15, ctx.currentTime + delay + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + delay + duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + delay);
+            osc.stop(ctx.currentTime + delay + duration);
+          };
+          playNote(523.25, 0, 0.2);      // Do
+          playNote(783.99, 0.15, 0.4);   // So
+        } 
+        else if (type === 'wrong') { 
+          // 答錯音效
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(150, ctx.currentTime); 
+          osc.frequency.linearRampToValueAtTime(80, ctx.currentTime+0.2); 
+          gain.gain.setValueAtTime(0.1, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime+0.3);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(); osc.stop(ctx.currentTime+0.3);
+        } 
+        else if (type === 'applause') {
+          // 豪華勝利號角 (Fanfare)
+          const fanfareNotes = [
+            { freq: 392.00, start: 0, duration: 0.15 },    // G4
+            { freq: 523.25, start: 0.15, duration: 0.15 }, // C5
+            { freq: 659.25, start: 0.30, duration: 0.15 }, // E5
+            { freq: 783.99, start: 0.45, duration: 0.15 }, // G5
+            { freq: 1046.50, start: 0.60, duration: 1.5 }, // C6
+            { freq: 1318.51, start: 0.60, duration: 1.5 }, // E6
+          ];
+          fanfareNotes.forEach(note => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = note.freq;
+            gain.gain.setValueAtTime(0, ctx.currentTime + note.start);
+            gain.gain.linearRampToValueAtTime(0.3, ctx.currentTime + note.start + 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + note.start + note.duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + note.start);
+            osc.stop(ctx.currentTime + note.start + note.duration + 0.1);
+          });
+          
+          // 星星灑落音效 (Sparkles)
+          for (let i = 0; i < 20; i++) {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 1000 + Math.random() * 2000;
+            const startTime = ctx.currentTime + 0.6 + Math.random() * 1.5;
+            gain.gain.setValueAtTime(0, startTime);
+            gain.gain.linearRampToValueAtTime(0.05, startTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.2);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(startTime);
+            osc.stop(startTime + 0.25);
+          }
+        }
+      } catch(e) {}
+    };
+
+    // --- 拖放共用元件 ---
+    const DragAndDropLevel = ({ title, cardsData, onNextPhase, onScoreUpdate }) => {
+      const [cards, setCards] = useState(cardsData.map(c => ({...c, placed: false})));
+      const [dragItem, setDragItem] = useState(null);
+      const [localFeedback, setLocalFeedback] = useState(null);
+      const gateRefs = useRef({});
+
+      const onDragStart = (e, card) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        setDragItem({ ...card, x: e.clientX, y: e.clientY, ox: e.clientX - rect.left, oy: e.clientY - rect.top, w: rect.width });
+      };
+
+      const onDragMove = (e) => {
+        if (dragItem) setDragItem({ ...dragItem, x: e.clientX, y: e.clientY });
+      };
+
+      const onDragEnd = (e) => {
+        if (!dragItem) return;
+        
+        const dropX = dragItem.x;
+        const dropY = dragItem.y;
+        
+        let zone = null;
+        for (const [id, ref] of Object.entries(gateRefs.current)) {
+          if(!ref) continue;
+          const r = ref.getBoundingClientRect();
+          if (dropX >= r.left && dropX <= r.right && dropY >= r.top && dropY <= r.bottom) { zone = id; break; }
+        }
+        
+        if (zone && dragItem.target.includes(zone)) {
+          playSound('correct');
+          onScoreUpdate(50);
+          setCards(prev => prev.map(c => c.id === dragItem.id ? {...c, placed: true} : c));
+          setLocalFeedback({x: dropX, y: dropY, m: '答對了！+50', type: 'success'});
+          if (cards.filter(c => !c.placed).length === 1) setTimeout(onNextPhase, 1500);
+        } else if (zone) {
+          playSound('wrong');
+          onScoreUpdate(-10);
+          setLocalFeedback({x: dropX, y: dropY, m: '放錯囉！-10', type: 'error'});
+        }
+        setDragItem(null);
+        setTimeout(() => setLocalFeedback(null), 1500);
+      };
+
+      return (
+        <div className="h-full flex flex-col p-4 relative">
+          <h2 className="text-xl font-bold mb-4 flex items-center gap-2">🔍 {title}</h2>
+          <div className="flex gap-4 flex-1 overflow-hidden">
+            <div className="w-1/2 bg-white/60 p-3 rounded-2xl border-2 border-dashed border-gray-300 overflow-y-auto flex flex-col gap-3">
+              {cards.filter(c => !c.placed).map(c => (
+                <div 
+                  key={c.id} 
+                  onPointerDown={(e) => onDragStart(e, c)} 
+                  className="bg-white p-3 rounded-xl shadow border border-transparent hover:border-sky-400 cursor-grab relative"
+                  style={{ touchAction: 'none' }}
+                >
+                  <div className="w-full h-24 bg-gray-50 rounded-lg mb-2 flex items-center justify-center border border-gray-200 overflow-hidden p-1 pointer-events-none">
+                    {c.img && c.img.trim().length > 0 ? (
+                      <img src={c.img} alt={c.name} className="w-full h-full object-contain" onError={(e) => e.target.style.display = 'none'} />
+                    ) : (
+                      <span className="text-4xl">{c.emoji}</span>
+                    )}
+                  </div>
+                  <div className="font-bold text-sm pointer-events-none">{c.name}</div>
+                  <div className="text-[10px] text-gray-500 leading-tight pointer-events-none">{c.desc}</div>
+                </div>
+              ))}
+            </div>
+            <div className="w-1/2 grid grid-cols-1 gap-2 overflow-y-auto pb-10">
+              {GATES.map(g => (
+                <div key={g.id} ref={el => gateRefs.current[g.id] = el} className={`p-3 rounded-2xl border-4 border-dashed flex flex-col items-center justify-center text-center transition-all ${g.color}`}>
+                  {g.icon} <div className="font-black text-xs">{g.name}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {dragItem && (
+            <div 
+              className="fixed inset-0 z-50" 
+              style={{ touchAction: 'none' }}
+              onPointerMove={onDragMove} 
+              onPointerUp={onDragEnd} 
+              onPointerCancel={onDragEnd}
+            >
+              <div 
+                className="fixed pointer-events-none bg-white p-3 rounded-xl shadow-2xl border-2 border-sky-400 scale-105" 
+                style={{ left: dragItem.x - dragItem.ox, top: dragItem.y - dragItem.oy, width: dragItem.w }}
+              >
+                <div className="w-full h-24 bg-gray-50 rounded-lg mb-2 flex items-center justify-center border border-gray-200 overflow-hidden p-1">
+                  {dragItem.img && dragItem.img.trim().length > 0 ? (
+                    <img src={dragItem.img} className="w-full h-full object-contain" />
+                  ) : (
+                    <span className="text-4xl">{dragItem.emoji}</span>
+                  )}
+                </div>
+                <div className="font-bold text-sm text-center">{dragItem.name}</div>
+              </div>
+            </div>
+          )}
+          
+          {localFeedback && (
+            <div className={`fixed z-[60] px-4 py-2 rounded-full font-bold animate-bounce-up border-2 ${localFeedback.type === 'success' ? 'bg-green-100 text-green-700 border-green-400' : 'bg-red-100 text-red-600 border-red-400'}`} style={{left: localFeedback.x, top: localFeedback.y-50}}>
+              {localFeedback.m}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    function App() {
+      const [phase, setPhase] = useState('intro');
+      const [score, setScore] = useState(0);
+      const [qIdx, setQIdx] = useState(0);
+      const [isSpeaking, setIsSpeaking] = useState(false);
+      const [feedback, setFeedback] = useState(null);
+      
+      const utterRef = useRef(null);
+
+      // --- 強化版語音函數 ---
+      const speak = useCallback((text) => {
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.cancel();
+        const msg = new SpeechSynthesisUtterance(text);
+        msg.lang = 'zh-TW';
+        msg.rate = 1.0;
+        msg.onstart = () => setIsSpeaking(true);
+        msg.onend = () => setIsSpeaking(false);
+        msg.onerror = () => setIsSpeaking(false);
+        utterRef.current = msg;
+        window.speechSynthesis.speak(msg);
+      }, []);
+
+      const handleStart = () => {
+        if ('speechSynthesis' in window) {
+          const unlock = new SpeechSynthesisUtterance(" ");
+          unlock.volume = 0;
+          window.speechSynthesis.speak(unlock);
+          window.speechSynthesis.getVoices();
+        }
+        setPhase('level1');
+      };
+
+      // 第一關自動朗讀
+      useEffect(() => {
+        if (phase === 'level1') {
+          const timer = setTimeout(() => speak(QUESTIONS[qIdx].riddle), 800);
+          return () => clearTimeout(timer);
+        }
+      }, [phase, qIdx, speak]);
+
+      // 當進入最後的結算畫面時，播放勝利音樂
+      useEffect(() => {
+        if (phase === 'end') {
+          playSound('applause');
+        }
+      }, [phase]);
+
+      const handleL1Ans = (id) => {
+        if (feedback) return;
+        window.speechSynthesis.cancel();
+        if (id === QUESTIONS[qIdx].correctAnswer) {
+          playSound('correct');
+          setScore(s => s + 50);
+          setFeedback('correct');
+          setTimeout(() => {
+            setFeedback(null);
+            if (qIdx < QUESTIONS.length - 1) setQIdx(qIdx + 1);
+            else setPhase('t1');
+          }, 1500);
+        } else {
+          playSound('wrong');
+          setScore(s => s - 10);
+          setFeedback('wrong');
+          setTimeout(() => setFeedback(null), 1000);
+        }
+      };
+
+      return (
+        <div className="w-full h-screen overflow-hidden relative bg-emerald-50">
+          {phase === 'intro' && (
+            <div className="absolute inset-0 flex items-center justify-center p-6">
+              <div className="bg-white p-8 rounded-3xl shadow-xl border-4 border-green-500 text-center max-w-sm">
+                <div className="text-6xl mb-4 animate-bounce">🌱</div>
+                <h1 className="text-3xl font-black text-green-700 mb-2">種子寶寶找新家</h1>
+                <p className="text-gray-600 mb-4">請聽聽種子的心聲，幫他們找到旅行的方法吧！</p>
+                
+                <div className="bg-yellow-50 border-2 border-yellow-300 rounded-2xl p-4 mb-6 shadow-sm">
+                  <p className="font-bold text-yellow-800 mb-2 tracking-wide">⭐ 探險計分規則 ⭐</p>
+                  <div className="space-y-1">
+                    <p className="text-base text-gray-700 flex justify-center items-center gap-2">
+                      ✅ 答對一次 <span className="text-green-600 font-black text-xl">+50分</span>
+                    </p>
+                    <p className="text-base text-gray-700 flex justify-center items-center gap-2">
+                      ❌ 答錯一次 <span className="text-red-500 font-black text-xl">-10分</span>
+                    </p>
+                  </div>
+                </div>
+
+                <button 
+                  onClick={handleStart} 
+                  className="bg-orange-500 text-white text-xl font-bold px-10 py-4 rounded-full shadow-lg flex items-center gap-2 mx-auto active:scale-95 transition-transform"
+                >
+                  開始冒險 <ArrowRight className="w-6 h-6" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {phase === 'level1' && (
+            <div className="h-full flex flex-col items-center justify-center p-4">
+              <div className="bg-white p-6 rounded-3xl shadow-lg w-full max-w-md relative border-4 border-emerald-100 flex flex-col min-h-[450px]">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="bg-yellow-100 px-3 py-1 rounded-full text-yellow-700 text-sm font-bold">
+                    得分: {score}
+                  </div>
+                  <button 
+                    onClick={() => speak(QUESTIONS[qIdx].riddle)} 
+                    className={`p-2 rounded-full transition-colors ${isSpeaking ? 'bg-sky-500 text-white' : 'bg-sky-100 text-sky-600'}`}
+                  >
+                    {isSpeaking ? <Volume2 className="w-6 h-6" /> : <Volume2 className="w-6 h-6" />}
+                  </button>
+                </div>
+                
+                <div className="text-7xl mb-6 text-center opacity-40 grayscale">{QUESTIONS[qIdx].silhouette}</div>
+                <p className="text-xl font-bold text-center mb-8 leading-relaxed px-2 flex-1 flex items-center justify-center">
+                  {QUESTIONS[qIdx].riddle}
+                </p>
+                
+                <div className="grid grid-cols-2 gap-3 mt-auto">
+                  {GATES.map((g, index) => (
+                    <button 
+                      key={g.id} 
+                      onClick={() => handleL1Ans(g.id)} 
+                      className={`${g.btn} text-white font-bold py-3 rounded-xl shadow-md active:translate-y-1 transition-all text-sm ${index === 4 ? 'col-span-2' : ''}`}
+                    >
+                      {g.name}
+                    </button>
+                  ))}
+                </div>
+                
+                {feedback === 'correct' && (
+                  <div className="absolute inset-0 bg-green-500/20 backdrop-blur-sm rounded-3xl flex items-center justify-center z-50">
+                    <div className="bg-white px-6 py-3 rounded-full border-4 border-green-500 text-2xl font-black text-green-600 shadow-xl">
+                      答對了！+50
+                    </div>
+                  </div>
+                )}
+                {feedback === 'wrong' && (
+                  <div className="absolute inset-0 bg-red-500/10 rounded-3xl flex items-center justify-center animate-shake pointer-events-none z-50">
+                    <div className="bg-white px-6 py-3 rounded-full border-4 border-red-500 text-2xl font-black text-red-600 shadow-xl">
+                      再試試看！-10
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {phase === 't1' && (
+            <div className="absolute inset-0 bg-yellow-50 flex flex-col items-center justify-center p-6 text-center">
+              <Award className="w-20 h-20 text-yellow-500 mb-4 animate-bounce" />
+              <h2 className="text-2xl font-bold mb-4">第一關達成！</h2>
+              <p className="mb-8 font-bold text-gray-700">接下來，動動手指把植物卡片分類到正確的登機門吧！</p>
+              <button onClick={() => setPhase('level2')} className="bg-green-500 text-white font-bold text-xl px-10 py-4 rounded-full shadow-lg">進入第二關</button>
+            </div>
+          )}
+
+          {phase === 'level2' && (
+            <DragAndDropLevel title="第二關：旅行裝備配對" cardsData={LEVEL2_CARDS} onNextPhase={() => setPhase('t2')} onScoreUpdate={(pts) => setScore(s => s + pts)} />
+          )}
+
+          {phase === 't2' && (
+            <div className="absolute inset-0 bg-yellow-50 flex flex-col items-center justify-center p-6 text-center">
+              <Award className="w-20 h-20 text-yellow-500 mb-4 animate-bounce" />
+              <h2 className="text-2xl font-bold mb-4">分類得非常正確！</h2>
+              <p className="mb-8 font-bold text-gray-700">最後一關，我們準備了一些課堂上沒教過的「新植物」，試著推理看看吧！</p>
+              <button onClick={() => setPhase('level3')} className="bg-green-500 text-white font-bold text-xl px-10 py-4 rounded-full shadow-lg">挑戰最終關</button>
+            </div>
+          )}
+
+          {phase === 'level3' && (
+            <DragAndDropLevel title="第三關：推理新發現" cardsData={LEVEL3_CARDS} onNextPhase={() => setPhase('end')} onScoreUpdate={(pts) => setScore(s => s + pts)} />
+          )}
+
+          {phase === 'end' && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 bg-gradient-to-tr from-green-300 via-sky-200 to-yellow-200 overflow-hidden">
+              
+              {/* ★ 滿天撒花動畫區塊 ★ */}
+              <div className="absolute inset-0 pointer-events-none overflow-hidden flex justify-center z-20">
+                {[...Array(60)].map((_, i) => {
+                  const size = Math.random() * 1.5 + 1; 
+                  const left = Math.random() * 100;
+                  const animationDuration = Math.random() * 3 + 2.5;
+                  const delay = Math.random() * 2;
+                  const xOffset = (Math.random() - 0.5) * 300; 
+                  const emoji = ['🌸', '🌺', '🌼', '✨', '🎉', '🎊', '🌷', '🌿'][Math.floor(Math.random() * 8)];
+                  
+                  return (
+                    <div 
+                      key={i} 
+                      className="absolute -top-12 animate-confetti-fall drop-shadow-md"
+                      style={{
+                        left: `${left}%`,
+                        fontSize: `${size}rem`,
+                        animationDuration: `${animationDuration}s`,
+                        animationDelay: `${delay}s`,
+                        '--x-offset': `${xOffset}px`
+                      }}
+                    >
+                      {emoji}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* ★ 華麗的結算展示板 ★ */}
+              <div className="bg-white p-8 sm:p-10 rounded-[3rem] shadow-2xl text-center max-w-2xl border-8 border-white/50 relative z-10 backdrop-blur-sm bg-white/80 mx-4">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 bg-yellow-400 rounded-full flex items-center justify-center mx-auto mb-4 sm:mb-6 shadow-lg transform -translate-y-16 border-4 border-white">
+                  <Award className="w-16 h-16 sm:w-20 sm:h-20 text-white" />
+                </div>
+                
+                <h2 className="text-3xl sm:text-5xl font-black text-green-700 mb-4 -mt-10 drop-shadow-sm">
+                  挑戰成功！
+                </h2>
+                
+                <div className="bg-yellow-100 border-4 border-yellow-300 px-8 py-3 rounded-full inline-flex items-center justify-center gap-2 mb-6 shadow-inner transform hover:scale-105 transition-transform">
+                  <Star className="w-8 h-8 text-yellow-500 fill-yellow-500 animate-spin-slow" />
+                  <span className="text-3xl sm:text-4xl font-extrabold text-yellow-700">總得分：{score} 分</span>
+                  <Star className="w-8 h-8 text-yellow-500 fill-yellow-500 animate-spin-slow" />
+                </div>
+
+                <p className="text-xl sm:text-2xl text-gray-700 mb-2 font-bold">
+                  你是一位超級「小小植物學家」！
+                </p>
+                <p className="text-base sm:text-lg text-gray-600 mb-8 font-medium bg-white/60 p-4 rounded-xl">
+                  不管是學過的還是沒學過的種子，<br/>
+                  你都能靠著觀察力幫它們找到適合的交通工具，準備出發去尋找新家囉！
+                </p>
+                
+                <button 
+                  onClick={() => window.location.reload()}
+                  className="bg-sky-500 hover:bg-sky-400 text-white text-xl sm:text-2xl font-bold py-3 sm:py-4 px-8 sm:px-10 rounded-full shadow-[0_8px_0_#0284c7] active:shadow-[0_0px_0_#0284c7] active:translate-y-2 transition-all flex items-center justify-center gap-3 mx-auto"
+                >
+                  <RefreshCcw className="w-6 h-6 sm:w-8 sm:h-8" /> 再次挑戰
+                </button>
+              </div>
+
+            </div>
+          )}
+
+          {/* 右上角分數面板 */}
+          {phase !== 'intro' && phase !== 'end' && phase !== 't1' && phase !== 't2' && phase !== 'level1' && (
+            <div className="absolute top-4 right-4 bg-white/90 px-4 py-1 rounded-full shadow border-2 border-yellow-400 font-bold text-green-600 z-50 pointer-events-none">
+              得分: {score}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
